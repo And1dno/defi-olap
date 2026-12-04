@@ -1,0 +1,25 @@
+defi_olap:
+  target: dev
+  outputs:
+    dev:
+      type: clickhouse
+      schema: default
+      host: localhost
+      port: 8123
+      user: default
+      password: clickhouse
+      secure: false
+      connect_timeout: 10
+      send_receive_timeout: 300
+
+    # Отдельный профиль на будущее — для запуска dbt из контейнера Airflow
+    docker:
+      type: clickhouse
+      schema: default
+      host: clickhouse
+      port: 8123
+      user: default
+      password: clickhouse
+      secure: false
+      connect_timeout: 10
+      send_receive_timeout: 300

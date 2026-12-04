@@ -1,0 +1,16 @@
+name: "defi_olap"
+version: "1.0.0"
+config-version: 2
+
+profile: "defi_olap"
+
+model-paths: ["models"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  defi_olap:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: incremental

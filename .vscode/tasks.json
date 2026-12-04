@@ -1,0 +1,35 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "docker: up (infra)",
+            "type": "shell",
+            "command": "docker compose up -d clickhouse postgres airflow-webserver airflow-scheduler",
+            "problemMatcher": []
+        },
+        {
+            "label": "docker: up (all)",
+            "type": "shell",
+            "command": "docker compose up -d",
+            "problemMatcher": []
+        },
+        {
+            "label": "docker: logs",
+            "type": "shell",
+            "command": "docker compose logs -f --tail=100",
+            "problemMatcher": []
+        },
+        {
+            "label": "docker: down",
+            "type": "shell",
+            "command": "docker compose down",
+            "problemMatcher": []
+        },
+        {
+            "label": "docker: down -v (wipe)",
+            "type": "shell",
+            "command": "docker compose down -v",
+            "problemMatcher": []
+        }
+    ]
+}

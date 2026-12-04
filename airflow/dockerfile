@@ -1,0 +1,17 @@
+FROM apache/airflow:2.9.3
+
+# Переключаемся на root для установки системных зависимостей (если нужны)
+USER root
+
+# Возвращаемся к пользователю airflow
+USER airflow
+
+# Устанавливаем Python-зависимости. 
+# Это делается ОДИН РАЗ при сборке, а не при каждом запуске!
+RUN pip install --no-cache-dir \
+    dbt-core==1.8.7 \
+    dbt-clickhouse==1.8.4 \
+    clickhouse-connect==0.8.0 \
+    defillama-sdk==0.1.5 \
+    requests==2.32.3 \
+    httpx==0.28.1

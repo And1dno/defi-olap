@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: default
+    tables:
+      - name: raw_tvl_history
+      - name: dim_protocol
+
+models:
+  - name: fct_tvl_daily
+    description: "Ежедневные факты TVL"
+    columns:
+      - name: date_key
+        tests:
+          - not_null
+      - name: protocol_key
+        tests:
+          - not_null
+          - relationships:
+              to: source('raw', 'dim_protocol')
+              field: protocol_key
+      - name: value
+        tests:
+          - not_null
