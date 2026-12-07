@@ -1,0 +1,137 @@
+name: defi-olap
+x-log: &log
+  driver: json-file
+  options: {max-size: 10m, max-file: '3'}
+x-ch-env: &ch-env
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_PORT: '8123'
+  CLICKHOUSE_USER: default
+  CLICKHOUSE_PASSWORD: ${CH_PASSWORD:?required}
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.9@sha256:b8803ab939cd2d515f91f4c238c889ecf3d39018d2069ab89f90dc933dea347d
+    restart: unless-stopped
+    mem_limit: 1100m
+    cpus: 1.5
+    environment:
+      CLICKHOUSE_PASSWORD: ${CH_PASSWORD:?required}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: '1'
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - ../clickhouse/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/resources.xml:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'clickhouse-client --password "$${CLICKHOUSE_PASSWORD}" --query "SELECT 1"']
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    logging: *log
+  postgres:
+    image: postgres:16@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+    restart: unless-stopped
+    mem_limit: 200m
+    environment:
+      POSTGRES_USER: defi
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?required}
+      POSTGRES_DB: defi_meta
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ../postgres/init/01_metadata.sql:/docker-entrypoint-initdb.d/01_metadata.sql:ro
+      - ./02_databases.sql:/docker-entrypoint-initdb.d/02_databases.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U defi -d defi_meta']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *log
+  api:
+    build: {context: .., dockerfile: deploy/Dockerfile.api}
+    restart: unless-stopped
+    mem_limit: 200m
+    ports: ['${BIND_IP:-127.0.0.1}:18000:8000']
+    environment:
+      <<: *ch-env
+      CLICKHOUSE_USER: ${API_CH_USER:-default}
+      CLICKHOUSE_PASSWORD: ${API_CH_PASSWORD:-${CH_PASSWORD:?required}}
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${API_PG_USER:-defi}
+      POSTGRES_PASSWORD: ${API_PG_PASSWORD:-${PG_PASSWORD:?required}}
+      POSTGRES_DB: defi_meta
+      JWT_SECRET: ${JWT_SECRET:?required}
+      PYTHONUNBUFFERED: '1'
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'python', '-c', 'import urllib.request; urllib.request.urlopen("http://localhost:8000/health")']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    logging: *log
+  worker:
+    build: {context: .., dockerfile: deploy/Dockerfile.worker}
+    restart: unless-stopped
+    mem_limit: 400m
+    cpus: 1
+    environment:
+      <<: *ch-env
+      MAX_PROTOCOLS: '10'
+      MIN_DEX_PROTOCOLS: '3'
+      PIPELINE_INTERVAL: '86400'
+    volumes: [raw-data:/app/data]
+    depends_on:
+      clickhouse: {condition: service_healthy}
+    logging: *log
+  airflow-files:
+    profiles: [airflow]
+    build: {context: .., dockerfile: deploy/Dockerfile.worker}
+    entrypoint: [sh, -c]
+    command: ['chgrp -R 0 /opt/defi/data && chmod -R g+rwX /opt/defi/data && find /opt/defi/data -type d -exec chmod g+s {} +']
+    volumes: [raw-data:/opt/defi/data]
+    logging: *log
+  airflow:
+    profiles: [airflow]
+    build: {context: .., dockerfile: airflow/dockerfile}
+    command: standalone
+    mem_limit: 950m
+    cpus: 1
+    environment:
+      <<: *ch-env
+      MAX_PROTOCOLS: '10'
+      MIN_DEX_PROTOCOLS: '3'
+      AIRFLOW_HOME: /opt/airflow/state
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+      AIRFLOW__CORE__PARALLELISM: '2'
+    volumes:
+      - raw-data:/opt/defi/data
+      - airflow-state:/opt/airflow/state
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      airflow-files: {condition: service_completed_successfully}
+    logging: *log
+  superset:
+    build: {context: .., dockerfile: deploy/Dockerfile.superset}
+    restart: unless-stopped
+    mem_limit: 650m
+    cpus: 1
+    ports: ['${BIND_IP:-127.0.0.1}:18088:8088']
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET:?required}
+      SUPERSET_DATABASE_URI: postgresql://defi:${PG_PASSWORD}@postgres/${SUPERSET_PG_DB:-superset}
+      SUPERSET_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      DEFI_NATIVE_OVERVIEW: ${DEFI_NATIVE_OVERVIEW:-0}
+      BI_CH_USER: ${BI_CH_USER:-defi_bi}
+      BI_CH_PASSWORD: ${BI_CH_PASSWORD:-}
+      GUNICORN_CMD_ARGS: '--workers 1 --threads 2 --timeout 120'
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes: [superset-data:/app/superset_home]
+    logging: *log
+volumes:
+  ch-data:
+  pg-data:
+  raw-data:
+  superset-data:
+  airflow-state:
